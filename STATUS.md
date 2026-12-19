@@ -33,5 +33,5 @@ Bugs fixed (review numbers):
 9. The phone pad room code is kept in localStorage and reused (retries the same code 3 times if the broker still holds it); the phone remembers its last code and retries a few times by itself after a drop.
 
 Fun items done: 2 (orange wedge on ramps, a boost pad on the run-up to about half of them, BIG AIR +5 for more than 1.5 s of air; the coin arc is still fixed), 3 (perfect window 0.3 rad, perfect landing = x1.25 speed, streak x2..x4 on the landing coins; no ground-slope guide line), 4 (distance signs every 100 m, BEST flag at the best distance, NEW BEST popup in the run), 6 (garage says "Next car: name in N Car levels", results name the cheapest affordable upgrade).
-Not done: 1's separate fuel retune beyond the numbers above is done, but 5 (camera zoom, squash, speed lines, coin magnet), 7 (cheaper Car cost growth, visible parts per level), 8 (biomes), 9 (flip checks) were left.
+Not done: 5 (camera zoom, squash, speed lines, coin magnet), 7 (cheaper Car cost growth, visible parts per level), 8 (biomes), 9 (flip checks) were left.
 Verified: `node tests/sim.js`, a 1500-run NaN fuzz (0 bad, 0 stuck), `tests/smoke.js` (no console errors), screenshots at 960x540. Not measured on the Chromecast. Service worker cache is now sonnet-dash-v2.
