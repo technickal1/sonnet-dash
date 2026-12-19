@@ -29,6 +29,7 @@
   }
   function fillStroke(c, fill) { c.fillStyle = fill; c.fill(); c.stroke(); }
   function circle(c, x, y, r, fill) { c.beginPath(); c.arc(x, y, r, 0, TAU); if (fill) { c.fillStyle = fill; c.fill(); } }
+  function pmod(v, m) { return ((v % m) + m) % m; }   // always 0..m, even for negative camera x
   function mk(w, h) { var cv = document.createElement('canvas'); cv.width = w; cv.height = h; return cv; }
 
   /* ---------------- car bodies (drawn facing right, centre at 0,0) ---------------- */
@@ -237,10 +238,13 @@
     c.drawImage(bg.sky, 0, 0);
     var g0 = (0 - cam.y) * z;                       // screen y of world y=0
     if (q < 2) {
-      if (q < 1) c.drawImage(bg.clouds, -((cam.x * 0.04 + t * 6) % 1920), 10 + (g0 - 346) * 0.1), c.drawImage(bg.clouds, 1920 - ((cam.x * 0.04 + t * 6) % 1920), 10 + (g0 - 346) * 0.1);
-      var fy = g0 * 0.55 + 20, fx = -((cam.x * 0.08) % 1920);
+      if (q < 1) {
+        var cxo = -pmod(cam.x * 0.04 + t * 6, 1920), cyo = 10 + (g0 - 346) * 0.1;
+        c.drawImage(bg.clouds, cxo, cyo); c.drawImage(bg.clouds, cxo + 1920, cyo);
+      }
+      var fy = g0 * 0.55 + 20, fx = -pmod(cam.x * 0.08, 1920);
       c.drawImage(bg.far, fx, fy - 130); c.drawImage(bg.far, fx + 1920, fy - 130);
-      var ny = g0 * 0.75 + 40, nx = -((cam.x * 0.2) % 1920);
+      var ny = g0 * 0.75 + 40, nx = -pmod(cam.x * 0.2, 1920);
       c.drawImage(bg.near, nx, ny - 130); c.drawImage(bg.near, nx + 1920, ny - 130);
     }
     c.save();
@@ -332,7 +336,7 @@
     var f = SD.clamp(car.fuel / run.st.fuel, 0, 1);
     c.lineWidth = 4; c.strokeStyle = C.ink; c.fillStyle = 'rgba(255,255,255,0.8)';
     c.fillRect(24, H - 52, 220, 26); c.fillStyle = C.sky; c.fillRect(24, H - 52, 220 * f, 26); c.strokeRect(24, H - 52, 220, 26);
-    outlined(c, 'BOOST', 24, H - 62, 24, C.white);
+    outlined(c, 'BOOST', 24, H - 62, 28, C.white);
     var sp = Math.round((car.ground ? car.v : Math.sqrt(car.vx * car.vx + car.vy * car.vy)) / SD.PX_PER_M * 3.6);
     outlined(c, sp + ' km/h', W - 24, 56, 32, C.white, 'right');
     // popups
@@ -355,7 +359,7 @@
     c.fillStyle = opts.power > 0.85 ? C.orange : C.green;
     c.fillRect(W - 284, H - 66, 260 * opts.power, 30);
     c.strokeRect(W - 284, H - 66, 260, 30);
-    outlined(c, 'POWER', W - 24, H - 76, 24, C.white, 'right');
+    outlined(c, 'POWER', W - 24, H - 76, 28, C.white, 'right');
   };
 
   RN.drawParticlesPublic = function () { drawParticles(ctx); };
@@ -377,7 +381,9 @@
     RN.ctx = ctx;
   };
 
-  RN.resetCamera = function (run) { cam.y = run.car.y - 330; cam.zoom = 1; cam.x = run.car.x - 270; };
+  /* While aiming the camera stays put (the anchor must not slide under the player's finger).
+     Values chosen so the hand-off to the run camera at launch is a small nudge. */
+  RN.setSlingCamera = function (anchorX) { cam.zoom = 1; cam.x = anchorX - 334; cam.y = -400; };
 
   root.RN = RN;
 })(window);

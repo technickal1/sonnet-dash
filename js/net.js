@@ -15,9 +15,12 @@
   }
   function changed() { if (Net.onChange) Net.onChange(); }
 
+  function fail(msg) { Net.status = 'error'; Net.error = msg; changed(); }
+
   Net.start = function () {
-    if (peer) return;
-    if (typeof root.Peer === 'undefined') { Net.status = 'error'; Net.error = 'Phone pad is not available on this device.'; changed(); return; }
+    if (peer && (Net.status !== 'error' || Net.phones > 0)) return;   // already running (phones stay connected while you play)
+    if (peer) { try { peer.destroy(); } catch (e) {} peer = null; conns = []; Net.phones = 0; }   // retry after an error
+    if (typeof root.Peer === 'undefined') { fail('Phone pad is not available on this device.'); return; }
     Net.status = 'starting'; Net.error = ''; changed();
     var tries = 0;
     function open() {
@@ -25,16 +28,25 @@
       Net.code = genCode();
       var p;
       try { p = new root.Peer(ID_PREFIX + Net.code, { debug: 0 }); }
-      catch (e) { Net.status = 'error'; Net.error = 'Phone pad is not available on this device.'; changed(); return; }
+      catch (e) { fail('Phone pad is not available on this device.'); return; }
       peer = p;
-      p.on('open', function () { Net.status = 'ready'; changed(); });
+      var gaveUp = setTimeout(function () { if (peer === p && Net.status === 'starting') fail('Cannot reach the pairing service. You can still play with the remote or touch.'); }, 15000);
+      p.on('open', function () { clearTimeout(gaveUp); Net.status = 'ready'; Net.error = ''; changed(); });
       p.on('error', function (err) {
-        if (err && err.type === 'unavailable-id' && tries < 6) { try { p.destroy(); } catch (e) {} peer = null; open(); return; }
-        if (err && (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error' || err.type === 'socket-closed')) {
-          Net.status = 'error'; Net.error = 'Cannot reach the pairing service. You can still play with the remote or touch.'; changed();
-        }
+        var type = err && err.type;
+        if (type === 'unavailable-id' && tries < 6) { clearTimeout(gaveUp); try { p.destroy(); } catch (e) {} peer = null; open(); return; }
+        if (type === 'peer-unavailable') return;       // only meaningful on the phone side
+        clearTimeout(gaveUp);
+        if (type === 'unavailable-id') fail('Could not make a room code. Try again.');
+        else if (type === 'browser-incompatible' || type === 'webrtc') fail('Phone pad is not available on this device.');
+        else fail('Cannot reach the pairing service. You can still play with the remote or touch.');
       });
-      p.on('disconnected', function () { if (Net.status === 'ready') { Net.status = 'error'; Net.error = 'Pairing service dropped. Close and reopen Phone Pad.'; changed(); } });
+      p.on('disconnected', function () {
+        // the broker link dropped; existing phones keep working, so quietly try to get it back
+        if (peer !== p || p.destroyed) return;
+        setTimeout(function () { if (peer === p && p.disconnected && !p.destroyed) { try { p.reconnect(); } catch (e) {} } }, 1500);
+        if (Net.phones === 0 && Net.status === 'ready') { Net.status = 'starting'; changed(); }
+      });
       p.on('connection', function (conn) {
         var held = {};
         conn.on('open', function () {

@@ -30,6 +30,14 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await key('Enter'); await sleep(500);                       // LAUNCH
   if (await st() !== 'sling') throw new Error('expected sling, got ' + await st());
   await key('ArrowUp'); await sleep(200); await shot('2-sling');
+  {   // regression: dragging the sling must not move the camera (the post slid under the finger before)
+    const cam0 = await page.evaluate(() => ({ x: RN.cam.x, y: RN.cam.y }));
+    await page.mouse.move(300, 330); await page.mouse.down(); await page.mouse.move(190, 380, { steps: 6 }); await sleep(120);
+    const cam1 = await page.evaluate(() => ({ x: RN.cam.x, y: RN.cam.y }));
+    await page.mouse.move(334, 292); await page.mouse.up();       // back on the anchor = no pull: below the launch threshold, state stays 'sling'
+    if (Math.abs(cam1.x - cam0.x) > 0.01 || Math.abs(cam1.y - cam0.y) > 0.01) throw new Error('sling camera moved while dragging');
+    if (await st() !== 'sling') throw new Error('expected still sling after a tiny drag, got ' + await st());
+  }
   await key('Enter'); await sleep(900); await shot('2b-sling-power'); await key('Enter');   // swing then launch
   await sleep(1200); await shot('3-run');
   let perf = [];

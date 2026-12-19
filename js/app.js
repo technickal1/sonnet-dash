@@ -72,7 +72,7 @@
   /* ---------------- screens & menu focus ---------------- */
   var SCREENS = ['garage', 'results', 'evolve', 'padinfo', 'pause'];
   function showScreen(name) { SCREENS.forEach(function (s) { $(s).classList.toggle('on', s === name); }); }
-  var menu = { rows: [], r: 0, c: 0, back: null };
+  var menu = { rows: [], r: 0, c: 0, back: null, lockUntil: 0 };
   function setMenu(rows, r, c, back) { menu.rows = rows; menu.r = r || 0; menu.c = c || 0; menu.back = back || null; refreshSel(); }
   function refreshSel() {
     var all = document.querySelectorAll('.btn.sel');
@@ -86,7 +86,7 @@
     else if (k === 'down' && menu.r < rows.length - 1) menu.r++;
     else if (k === 'left' && menu.c > 0) menu.c--;
     else if (k === 'right' && menu.c < rows[menu.r].length - 1) menu.c++;
-    else if (k === 'ok') { var el = rows[menu.r][menu.c]; if (el) el.click(); return; }
+    else if (k === 'ok') { if (performance.now() < menu.lockUntil) return; var el = rows[menu.r][menu.c]; if (el) el.click(); return; }
     else if (k === 'back') { if (menu.back) menu.back(); return; }
     else return;
     menu.c = Math.min(menu.c, rows[menu.r].length - 1);
@@ -111,14 +111,15 @@
     if (down) src[source][k] = true; else delete src[source][k];
     if (down && !was) onPress(k);
   }
+  function keyOf(e) { return KEYMAP[e.key] || (e.key && KEYMAP[e.key.toLowerCase()]) || CODEMAP[e.keyCode]; }
   window.addEventListener('keydown', function (e) {
-    var k = KEYMAP[e.key] || CODEMAP[e.keyCode];
+    var k = keyOf(e);
     if (!k) return;
     e.preventDefault(); usedTouch = false;
     if (e.repeat) { if (state === 'garage' && (k === 'up' || k === 'down' || k === 'left' || k === 'right')) menuNav(k); return; }
     setKey('kb', k, true);
   });
-  window.addEventListener('keyup', function (e) { var k = KEYMAP[e.key] || CODEMAP[e.keyCode]; if (k) { e.preventDefault(); setKey('kb', k, false); } });
+  window.addEventListener('keyup', function (e) { var k = keyOf(e); if (k) { e.preventDefault(); setKey('kb', k, false); } });
   window.addEventListener('blur', function () { src.kb = {}; touchTilt = 0; });
   Net.onKey = function (k, down) { if (/^(up|down|left|right|ok|back)$/.test(k)) { usedTouch = false; setKey('pad', k, down); } };
 
@@ -243,7 +244,7 @@
     run.car.x = ANCHOR_X - 60; run.car.y = ANCHOR_Y + 30;
     sling = { angle: 0.7, power: 0, swinging: false, t: 0, pulling: false };
     state = 'sling'; showScreen('none'); menu.rows = []; refreshSel();
-    RN.clearPopups(); RN.resetCamera(run); positionSlingCar();
+    RN.clearPopups(); RN.setSlingCamera(ANCHOR_X); positionSlingCar(); resetAdapt();
     sfx('click');
   }
   function slingCarPos() {
@@ -338,6 +339,7 @@
     $('resTotal').textContent = '+' + fmt(res.coins) + ' coins';
     state = 'results'; showScreen('results');
     setMenu([[$('resGarage'), $('resAgain')]], 0, 1, toGarage);
+    menu.lockUntil = performance.now() + 700;
   }
 
   function pauseGame() { if (state !== 'run') return; state = 'pause'; showScreen('pause'); setMenu([[$('pResume')], [$('pGarage')]], 0, 0, resumeGame); }
@@ -352,7 +354,7 @@
     setMenu([[$('evOk')]], 0, 0, endEvolve);
     sfx('evolve');
   }
-  function endEvolve() { if (evo.t < 1.6) return; evo = null; toGarage(); }
+  function endEvolve() { if (evo.t < 1.1) return; evo = null; toGarage(); }
 
   /* ---- phone pad window ---- */
   function openPad() {
@@ -363,8 +365,8 @@
   }
   function refreshPad() {
     $('padCode').textContent = Net.code || '----';
-    var s = Net.status === 'error' ? Net.error :
-      Net.phones > 0 ? Net.phones + ' phone' + (Net.phones > 1 ? 's' : '') + ' connected!' :
+    var s = Net.phones > 0 ? Net.phones + ' phone' + (Net.phones > 1 ? 's' : '') + ' connected!' :
+      Net.status === 'error' ? Net.error :
       Net.status === 'ready' ? 'Waiting for a phone...' : 'Starting...';
     $('padStatus').textContent = s;
   }
@@ -412,31 +414,45 @@
     if (t > 0.85 && t < 1.15) { c.globalAlpha = 1 - Math.abs(t - 1.0) / 0.15; c.fillStyle = '#fff'; c.fillRect(0, 0, W, H); c.globalAlpha = 1; }
   }
 
-  /* ---------------- main loop ---------------- */
-  var last = 0, frameN = 0, workEma = 8, renderEvery = 1, lowT = 0, fpsEma = 60, fpsShown = 0, showFps = params.has('fps');
+  /* ---------------- main loop ----------------
+     Simulation advances every display frame. Drawing is paced by TIME (not by odd/even frames), so a 30 Hz
+     display is not halved again. Adaptation uses the real gap between drawn frames, because on a TV the GPU
+     backs up and the JS time alone (workEma) looks fine while the picture is slow. */
+  var last = 0, frameN = 0, workEma = 4, renderEvery = 1, fpsEma = 60, showFps = params.has('fps');
+  var drawAcc = 0, drawEma = 16.7, refMs = 16.7, winMin = 1, winN = 0, adaptN = 0, adaptHold = 0, calm = 0, retries = 0;
+  function resetAdapt() { drawEma = renderEvery === 2 ? 33.3 : refMs; adaptN = 0; adaptHold = 1; }
+  function adapt() {
+    if (adaptHold > 0) { adaptHold--; return; }
+    if (renderEvery === 1) {
+      if (drawEma > Math.max(26, refMs * 1.45)) { renderEvery = 2; drawEma = 33.3; adaptHold = 2; calm = 0; }
+    } else if (drawEma > 40 && RN.quality < 2) {            // even a locked 30 fps is missed: drop background layers
+      RN.quality++; drawEma = 33.3; adaptHold = 2; calm = 0;
+    } else if (drawEma < 35 && workEma < 3 && RN.quality === 0 && retries < 2) {   // 30 s of easy 30 fps: try 60 again (twice at most)
+      if (++calm > 20) { renderEvery = 1; retries++; calm = 0; adaptHold = 2; drawEma = refMs; }
+    } else calm = 0;
+  }
   function frame(ts) {
     requestAnimationFrame(frame);
     var now = ts / 1000, dt = Math.min(0.1, now - last); last = now;
     if (dt <= 0) return;
     tGlobal += dt; frameN++;
     fpsEma += (1 / dt - fpsEma) * 0.05;
+    if (dt < winMin) winMin = dt;
+    if (++winN >= 90) { refMs = Math.min(50, Math.max(8, winMin * 1000)); winMin = 1; winN = 0; }   // display refresh estimate
     if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').classList.remove('on'); }
 
-    // simulation always advances; drawing may be skipped to hold a steady 30 fps on slow TVs
     var w0 = performance.now();
     update(dt);
     var menuState = state !== 'sling' && state !== 'run' && state !== 'ending';
-    var every = menuState ? 2 : renderEvery;
-    if (every === 2 && (frameN & 1)) return;
-    draw(dt * every);
+    drawAcc += dt;
+    if ((menuState || renderEvery === 2) && drawAcc < 0.029) return;     // hold 30 fps: draw about every other frame
+    var dd = drawAcc; drawAcc = 0;
+    draw(dd);
     var work = performance.now() - w0;
     workEma += (work - workEma) * 0.05;
     if (!menuState) {
-      if (frameN % 45 === 0) {
-        if (workEma > 24 && RN.quality < 2) RN.quality++;
-        else if (workEma > 11 && renderEvery === 1) renderEvery = 2;
-        else if (renderEvery === 2 && workEma < 4) { lowT++; if (lowT > 8) { renderEvery = 1; lowT = 0; } } else lowT = 0;
-      }
+      drawEma += (Math.min(dd, 0.2) * 1000 - drawEma) * 0.06;
+      if (++adaptN >= 45) { adaptN = 0; adapt(); }
     }
   }
 
@@ -451,7 +467,7 @@
         if (s.swinging) { s.t += dt; var ph = (s.t * 0.85) % 2; s.power = ph < 1 ? ph : 2 - ph; }
         positionSlingCar();
       }
-      RN.setCamera(run, dt, true);
+      RN.setSlingCamera(ANCHOR_X);
     } else if (state === 'run') {
       stepRun(dt);
       RN.setCamera(run, dt, false);
@@ -479,7 +495,7 @@
     } else if (state === 'run' || state === 'ending') {
       RN.drawScene(run, tGlobal, 'run');
       RN.drawHud(run, dt);
-      if (save.runs < 3 && run.t < 5 && state === 'run') RN.outlined(ctx, 'UP = nose up, DOWN = nose down. Land flat!', W / 2, 60, 30, '#FFFFFF', 'center');
+      if (save.runs < 3 && run.t < 5 && state === 'run') RN.outlined(ctx, 'UP = nose up, DOWN = nose down. Land flat!', W / 2, 230, 30, '#FFFFFF', 'center');
     } else if (state === 'evolve') {
       drawEvolve();
     } else {
@@ -489,7 +505,7 @@
         if (state === 'garage') RN.drawCar(ctx, idx, 175, 340 - 16 * 2.4 - 2, Math.sin(tGlobal * 1.6) * 0.02, 2.4, tGlobal * 3, false);
       }
     }
-    if (showFps) RN.outlined(ctx, Math.round(fpsEma) + ' fps  q' + RN.quality + '  e' + renderEvery + '  w' + workEma.toFixed(1), W - 20, H - 20, 24, '#fff', 'right');
+    if (showFps) RN.outlined(ctx, Math.round(1000 / drawEma) + ' fps  q' + RN.quality + '  e' + renderEvery + '  w' + workEma.toFixed(1), W / 2, H - 12, 24, '#fff', 'center');
   }
 
   // boot
@@ -498,5 +514,5 @@
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     navigator.serviceWorker.register('sw.js').catch(function () {});
   }
-  window.SDG = { get state() { return state; }, perf: function () { return { work: workEma, fps: fpsEma, q: RN.quality, every: renderEvery }; }, save: save, get run() { return run; }, RN: RN, SD: SD, press: onPress };
+  window.SDG = { get state() { return state; }, perf: function () { return { work: workEma, fps: fpsEma, drawMs: drawEma, refMs: refMs, q: RN.quality, every: renderEvery }; }, save: save, get run() { return run; }, RN: RN, SD: SD, press: onPress };
 })();
