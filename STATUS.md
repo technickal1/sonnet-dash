@@ -1,15 +1,20 @@
 # Status
 
-**Step 3 (build): DONE and pushed to main.** Live: https://technickal1.github.io/sonnet-dash/
+**Step 4 (fresh-eyes review): DONE, fixes pushed to main.** Live: https://technickal1.github.io/sonnet-dash/
 
-Working and tested headlessly (keyboard smoke test + economy sim):
-- Garage (3 upgrade cards, car preview, sound toggle, phone pad), sling (angle + swinging power bar, or touch drag), run (HUD, popups, particles), results, pause, evolve scene.
-- 6 cars, evolving every 5 Car levels. Economy sim: 3rd car after ~8-10 min, 5th after ~45 min.
-- PWA (manifest, icons, network-first service worker). Phone pad (`pad.html`, PeerJS room code).
+Fixed in step 4:
+- Sling: the camera followed the pulled car, so the slingshot slid around under the player's finger. Camera is now fixed while aiming (`RN.setSlingCamera`).
+- Background mountains had a gap at the left edge whenever the camera x was negative (JS `%` on a negative number). Now a positive modulo.
+- Adaptive quality used JS time only. On a TV the GPU backs up and JS time looks fine while the picture is slow, so it would never have adapted. It now uses the real gap between drawn frames. Drawing is paced by time (not odd/even frames), so a 30 Hz display is not halved again.
+- Phone pad: after a broker error, reopening PHONE PAD never retried (the dead peer was kept). Now retries with a new code, handles all PeerJS error types, quietly reconnects the broker link, and shows "phone connected" over a stale error. Pad page keeps the phone screen awake.
+- Service worker now revalidates (GitHub Pages sends max-age=600, so updates lagged 10 minutes).
+- Polish: all game text at least 28 px, first-run hint no longer overlaps the HUD numbers, results ignores OK for 0.7 s (a double press skipped the results), uppercase WASD, evolve OK works as soon as the button shows.
+
+Verified here: sim and a 1800-run physics fuzz (no NaN, no run stuck), keyboard smoke test with a sling-camera regression check, real phone-pad pairing through the public PeerJS broker between two browser pages, the error path with the broker blocked, offline reload through the service worker, adaptation under simulated slow frames (24 ms goes to a locked 30 fps, 45 ms also drops background layers).
 
 NOT yet verified (needs real hardware):
-- Phone pad pairing over real Wi-Fi (PeerJS public broker + WebRTC) and on the Chromecast WebView.
-- Frame rate on the Chromecast. Headless Chromium shows ~0.5 ms/frame of work; adaptive 30 fps lock and quality drop exist but are untested on device.
-- Touch feel on a real phone/iPad.
+- Phone pad pairing over a real Wi-Fi network and from the Chromecast WebView (WebRTC host candidates on the LAN).
+- Frame rate on the Chromecast. Software-raster Chromium: scene 4.1 ms at full quality, 1.1 ms at quality 2.
+- Touch feel on a real phone / iPad.
 
-**Next: Step 4 review (fresh context).** Read PLAN.md, then all of js/*.js and index.html/pad.html. Ideas worth checking first: the landing/takeoff physics in core.js (ground <-> air transitions, wipeout threshold), input edge cases (keys held across screens, pad disconnect), sling state with touch + keyboard mixed, service worker update path, text sizes on a phone in landscape, Net.js error handling.
+**Next: step 5, Nick play-tests; then a separate Opus review.**
