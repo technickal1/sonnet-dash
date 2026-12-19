@@ -1,8 +1,21 @@
 # Context log
 
-Model: Sonnet 5.5, effort high, all steps (plan, build, review). Context window 400k, auto-compact at 92%.
+Model: Sonnet 5.5, effort high, all steps (plan, build, review). Context window 400k, auto-compact at 92% (~368k).
+About 92k tokens of the context is fixed overhead (MCP tools 37k, system prompt 21k, system tools 17k, skills 10k, MCP instructions 6k).
 
-| Step | Context tokens at start | Compactions | Re-reads / forgotten | Notes |
+| Step | Context at end | Compactions | Re-reads / forgotten | Notes |
 |---|---|---|---|---|
-| 1 repo + pricing lookup | ~192k (≈92k of that is fixed overhead: tools, MCP, system, skills) | none | none | fetched docs pricing page |
-| 2 plan | see below | | | |
+| 1 repo + pricing lookup | 192k at start of the thread's work | none | none | pricing page fetch was ~11k tokens |
+| 2 plan (PLAN.md) | ~200k | none | none | |
+| 3 build | 305k (76%) | none | Re-read only my own screenshots; no file re-reads needed. | wrote core/render/app/net/pad/PWA, tuned economy with tests/sim.js, fixed 1 drawImage bug and 4 layout bugs found by tests/smoke.js screenshots |
+| 4 review | (fresh thread) | | | |
+
+## API-level token totals from the session transcript (cumulative, steps 1-3)
+- Assistant calls: 35
+- Input (uncached): 72
+- Output: 101,005
+- Cache read: 8,490,575
+- Cache write: 305,427
+- Sonnet 5.5 list price: about $2.62 (output $1.01, cache read $0.85, cache write at 5m rate $0.76)
+- Same tokens at Opus 5.5 list price: about $5.25 (exactly 2x)
+Caveat: Opus might use more or fewer tokens for the same job, so the Opus figure is a repricing, not a prediction.

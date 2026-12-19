@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Sonnet Dash Pad</title>
+<meta name="theme-color" content="#0d1b26">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;touch-action:none}
+html,body{margin:0;height:100%;background:#0d1b26;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-weight:800;overflow:hidden}
+#join,#pad{position:absolute;inset:0;display:none;padding:16px}
+#join.on{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center}
+#pad.on{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr;gap:12px;padding:10px}
+h1{margin:0;font-size:34px}
+#code{font:inherit;font-size:64px;letter-spacing:14px;text-transform:uppercase;text-align:center;width:min(86vw,420px);padding:8px 8px 8px 22px;border-radius:18px;border:5px solid #fff;background:#fff;color:#1b1b1b;touch-action:auto;user-select:text;-webkit-user-select:text}
+button{font:inherit;color:#1b1b1b;background:#fff;border:5px solid #1b1b1b;border-radius:22px;font-size:34px}
+#joinBtn{background:#009E73;color:#fff;padding:14px 48px;font-size:40px}
+#msg{font-size:26px;min-height:34px;font-weight:700}
+#top{grid-column:1/3;display:flex;justify-content:space-between;align-items:center;font-size:24px;gap:10px}
+#hint{font-weight:700;flex:1;line-height:1.2}
+#back{background:#56B4E9;font-size:24px;padding:8px 18px;border-radius:14px}
+#cross{display:grid;grid-template-columns:1fr 1fr 1fr;grid-template-rows:1fr 1fr 1fr;gap:8px;min-height:0}
+#cross button{font-size:44px;padding:0;background:#56B4E9;border-radius:18px}
+#cross button.on,#ok.on{background:#F0E442;transform:scale(.96)}
+#ok{background:#009E73;color:#fff;font-size:clamp(48px,14vw,96px);border-radius:50%;margin:auto;width:min(100%,100vh - 120px);aspect-ratio:1;max-height:100%}
+#ok.on{color:#1b1b1b}
+@media (orientation:portrait){#pad.on{grid-template-columns:1fr;grid-template-rows:auto 1fr 1fr}#top{grid-column:1}}
+</style>
+</head>
+<body>
+<div id="join" class="on">
+  <h1>Sonnet Dash Pad</h1>
+  <div style="font-size:26px;font-weight:700">Type the 4-letter code on the TV</div>
+  <input id="code" placeholder="CODE" maxlength="4" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" inputmode="text" aria-label="Room code">
+  <button id="joinBtn">JOIN</button>
+  <div id="msg"></div>
+</div>
+<div id="pad">
+  <div id="top"><div id="hint">Connected</div><button id="back" data-k="back">PAUSE</button></div>
+  <div id="cross">
+    <span></span><button data-k="up" aria-label="Up">&#9650;</button><span></span>
+    <button data-k="left" aria-label="Left">&#9664;</button><span></span><button data-k="right" aria-label="Right">&#9654;</button>
+    <span></span><button data-k="down" aria-label="Down">&#9660;</button><span></span>
+  </div>
+  <button id="ok" data-k="ok">OK</button>
+</div>
+<script src="js/peerjs.min.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var peer = null, conn = null, held = {};
+  var qs = new URLSearchParams(location.search);
+  var code = $('code');
+  code.value = (qs.get('c') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+  code.addEventListener('input', function () { code.value = code.value.toUpperCase().replace(/[^A-Z]/g, ''); $('msg').textContent = ''; });
+  code.addEventListener('keydown', function (e) { if (e.key === 'Enter') join(); });
+  $('joinBtn').addEventListener('click', join);
+
+  function say(m) { $('msg').textContent = m; }
+  function join() {
+    var c = code.value.trim().toUpperCase();
+    if (c.length !== 4) { say('Type all 4 letters.'); return; }
+    if (typeof Peer === 'undefined') { say('This browser cannot do phone pad.'); return; }
+    say('Connecting...');
+    if (peer) { try { peer.destroy(); } catch (e) {} }
+    peer = new Peer({ debug: 0 });
+    var timer = setTimeout(function () { say('Could not find that code. Is the TV on Phone Pad?'); }, 12000);
+    peer.on('open', function () {
+      conn = peer.connect('sonnetdash-' + c, { reliable: true });
+      conn.on('open', function () { clearTimeout(timer); $('join').classList.remove('on'); $('pad').classList.add('on'); if (navigator.vibrate) navigator.vibrate(30); });
+      conn.on('data', onState);
+      conn.on('close', lost); conn.on('error', lost);
+    });
+    peer.on('error', function (e) {
+      clearTimeout(timer);
+      say(e && e.type === 'peer-unavailable' ? 'No TV found with that code.' : 'Connection problem. Try again.');
+    });
+  }
+  function lost() {
+    $('pad').classList.remove('on'); $('join').classList.add('on'); held = {}; say('Disconnected. Tap JOIN to reconnect.');
+  }
+  function send(k, s) { if (conn && conn.open) { try { conn.send({ k: k, s: s ? 1 : 0 }); } catch (e) {} } }
+
+  var HINTS = {
+    garage: 'Menu: arrows move, OK picks',
+    sling: 'UP/DOWN aim. OK sets power. OK again to launch!',
+    run: 'UP = nose up, DOWN = nose down',
+    ending: 'Nice! Press OK',
+    results: 'OK = pick, arrows to choose',
+    evolve: 'Your car evolved! OK',
+    padinfo: 'Connected!', pause: 'Paused'
+  };
+  function onState(d) {
+    if (!d || !d.p) return;
+    $('hint').textContent = (HINTS[d.p] || 'Connected') + (d.p === 'run' ? '   ' + d.m + ' m' : '');
+  }
+
+  // press / release (multi-touch safe: each button tracks its own pointer)
+  var btns = document.querySelectorAll('[data-k]');
+  Array.prototype.forEach.call(btns, function (b) {
+    var k = b.getAttribute('data-k');
+    function down(e) { e.preventDefault(); if (held[k]) return; held[k] = 1; b.classList.add('on'); send(k, 1); if (navigator.vibrate) navigator.vibrate(8); try { b.setPointerCapture(e.pointerId); } catch (er) {} }
+    function up(e) { if (!held[k]) return; delete held[k]; b.classList.remove('on'); send(k, 0); }
+    b.addEventListener('pointerdown', down);
+    b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('lostpointercapture', up);
+  });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) Object.keys(held).forEach(function (k) { delete held[k]; send(k, 0); }); });
+  document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  if (code.value.length === 4) join();
+})();
+</script>
+</body>
+</html>
