@@ -17,24 +17,32 @@
 
   function fail(msg) { Net.status = 'error'; Net.error = msg; changed(); }
 
+  var SAVED = 'sonnetdash.padcode';        // the room code survives a TV page reload, so phones can reconnect
+  function savedCode() { try { var c = localStorage.getItem(SAVED); return /^[A-Z]{4}$/.test(c || '') ? c : ''; } catch (e) { return ''; } }
+  function saveCode(c) { try { localStorage.setItem(SAVED, c); } catch (e) {} }
+
   Net.start = function () {
     if (peer && (Net.status !== 'error' || Net.phones > 0)) return;   // already running (phones stay connected while you play)
     if (peer) { try { peer.destroy(); } catch (e) {} peer = null; conns = []; Net.phones = 0; }   // retry after an error
     if (typeof root.Peer === 'undefined') { fail('Phone pad is not available on this device.'); return; }
     Net.status = 'starting'; Net.error = ''; changed();
-    var tries = 0;
+    var tries = 0, useCode = savedCode(), sameLeft = 3;
     function open() {
       tries++;
-      Net.code = genCode();
+      Net.code = useCode || genCode();
       var p;
       try { p = new root.Peer(ID_PREFIX + Net.code, { debug: 0 }); }
       catch (e) { fail('Phone pad is not available on this device.'); return; }
       peer = p;
       var gaveUp = setTimeout(function () { if (peer === p && Net.status === 'starting') fail('Cannot reach the pairing service. You can still play with the remote or touch.'); }, 15000);
-      p.on('open', function () { clearTimeout(gaveUp); Net.status = 'ready'; Net.error = ''; changed(); });
+      p.on('open', function () { clearTimeout(gaveUp); saveCode(Net.code); Net.status = 'ready'; Net.error = ''; changed(); });
       p.on('error', function (err) {
         var type = err && err.type;
-        if (type === 'unavailable-id' && tries < 6) { clearTimeout(gaveUp); try { p.destroy(); } catch (e) {} peer = null; open(); return; }
+        if (type === 'unavailable-id' && tries < 6) {
+          clearTimeout(gaveUp); try { p.destroy(); } catch (e) {} peer = null;
+          if (useCode && sameLeft-- > 0) { setTimeout(open, 2500); return; }     // the broker may still hold our old id for a moment
+          useCode = ''; open(); return;
+        }
         if (type === 'peer-unavailable') return;       // only meaningful on the phone side
         clearTimeout(gaveUp);
         if (type === 'unavailable-id') fail('Could not make a room code. Try again.');

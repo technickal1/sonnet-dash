@@ -204,7 +204,7 @@
   RN.outlined = outlined;
 
   /* ---------------- scene ---------------- */
-  var carSpin = 0;
+  var carSpin = 0, spinT = 0;
   function terrainPath(T, x0, x1, bottom, step) {
     var p = new Path2D();
     p.moveTo(x0, bottom);
@@ -264,6 +264,9 @@
     c.lineCap = 'butt';
     for (i = Math.max(0, T.ramps.length - 12); i < T.ramps.length; i++) {
       f = T.ramps[i]; if (f[1] < xl || f[0] > xr) continue;
+      c.beginPath(); c.moveTo(f[0], T.h(f[0]));                    // solid orange wedge under the ramp surface
+      for (var wx = f[0]; wx <= f[1]; wx += 10) c.lineTo(wx, T.h(wx));
+      c.lineTo(f[1], T.h(f[0])); c.closePath(); c.fillStyle = C.orange; c.fill();
       c.lineWidth = 9; c.strokeStyle = C.orange; strokeAlong(c, T, f[0], f[1], -2);
       c.lineWidth = 3; c.strokeStyle = C.ink;
       c.beginPath(); for (var rx = f[0] + 8; rx < f[1]; rx += 20) { var ry = T.h(rx); c.moveTo(rx - 4, ry - 8); c.lineTo(rx + 4, ry + 4); } c.stroke();
@@ -280,6 +283,25 @@
       c.lineWidth = 12; c.strokeStyle = '#3B2610'; strokeAlong(c, T, f[0], f[1], -2);
       c.fillStyle = '#C79B62';
       for (var mx = f[0] + 8; mx < f[1]; mx += 20) { c.beginPath(); c.arc(mx, T.h(mx) - 3 + ((mx / 20 | 0) % 2) * 3, 3.2, 0, TAU); c.fill(); }
+    }
+
+    // distance signs every 100 m and the flag at the player's best
+    if (q < 2) {
+      var m0 = Math.max(1, Math.ceil((xl - SD.START_X) / (100 * SD.PX_PER_M))), m1 = Math.floor((xr - SD.START_X) / (100 * SD.PX_PER_M));
+      for (var mm = m0; mm <= m1; mm++) {
+        var sgx = SD.START_X + mm * 100 * SD.PX_PER_M, sgy = T.h(sgx);
+        c.lineWidth = 6; c.strokeStyle = '#6B4423'; c.beginPath(); c.moveTo(sgx, sgy); c.lineTo(sgx, sgy - 70); c.stroke();
+        outlined(c, mm * 100 + ' m', sgx, sgy - 80, 30, C.white, 'center');
+      }
+      if (run.bestM > 0) {
+        var bx = SD.START_X + run.bestM * SD.PX_PER_M;
+        if (bx > xl - 40 && bx < xr + 40) {
+          var by = T.h(bx);
+          c.lineWidth = 7; c.strokeStyle = C.ink; c.beginPath(); c.moveTo(bx, by); c.lineTo(bx, by - 150); c.stroke();
+          c.beginPath(); c.moveTo(bx, by - 150); c.lineTo(bx + 84, by - 128); c.lineTo(bx, by - 106); c.closePath(); c.fillStyle = C.red; c.fill(); c.lineWidth = 3; c.stroke();
+          outlined(c, 'BEST', bx + 6, by - 164, 30, C.yellow, 'left');
+        }
+      }
     }
 
     // coins
@@ -309,10 +331,10 @@
       c.beginPath(); c.moveTo(ax - 22, ay); c.lineTo(cx, cy - 4); c.lineTo(ax + 22, ay - 4); c.stroke();
       // aim dots
       c.fillStyle = C.ink;
-      var sp = 300 + pw * 600;
-      for (i = 1; i <= 7; i++) {
-        var tt = i * 0.09, ddx = Math.cos(ang) * sp * tt, ddy = -Math.sin(ang) * sp * tt + 0.5 * SD.G * tt * tt;
-        c.globalAlpha = 1 - i / 9; c.beginPath(); c.arc(cx + ddx + 40, cy + ddy, 6 - i * 0.3, 0, TAU); c.fill();
+      var sp = opts.launchSpeed * (0.3 + 0.7 * Math.max(0.15, pw));      // the real launch speed (app.js launches with at least 15% power)
+      for (i = 1; i <= 9; i++) {
+        var tt = i * 0.1, ddx = Math.cos(ang) * sp * tt * (1 - 0.015 * tt), ddy = -Math.sin(ang) * sp * tt + 0.5 * SD.G * tt * tt;
+        c.globalAlpha = 1 - i / 11; c.beginPath(); c.arc(cx + ddx, cy + ddy, 7 - i * 0.35, 0, TAU); c.fill();
       }
       c.globalAlpha = 1;
     }
@@ -320,7 +342,8 @@
     drawParticles(c);
 
     // car
-    carSpin += (car.ground ? car.v : 120) * 0.04 * (1 / 60);
+    var spinDt = Math.min(0.1, Math.max(0, t - spinT)); spinT = t;     // wheel spin follows real time, not the draw rate
+    carSpin += (car.ground ? car.v : 120) * 0.04 * spinDt;
     var inAir = !car.ground && run.state === 'run';
     RN.drawCar(c, run.st.carIdx, car.x, car.y, car.a, 1.25, carSpin * 16, inAir && run.st.carIdx === 5);
     c.restore();
@@ -344,7 +367,7 @@
       var p = pops[i]; p.t += dt;
       if (p.t > 1.4) { pops.splice(i, 1); continue; }
       c.globalAlpha = Math.min(1, (1.4 - p.t) * 2.5);
-      outlined(c, p.text, W / 2, 150 - p.t * 30 + i * 0, 48, p.col, 'center');
+      outlined(c, p.text, W / 2, 150 - p.t * 30 - (pops.length - 1 - i) * 52, 48, p.col, 'center');
     }
     c.globalAlpha = 1;
   };

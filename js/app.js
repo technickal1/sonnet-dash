@@ -202,7 +202,7 @@
     $('bestTxt').textContent = 'BEST ' + fmt(save.best) + ' m';
     $('carName').textContent = SD.CARS[st.carIdx].name;
     var nx = nextEvolveLevel();
-    $('carLv').textContent = nx ? 'Evolves at Car level ' + nx : 'Fully evolved!';
+    $('carLv').textContent = nx ? 'Next car: ' + SD.CARS[st.carIdx + 1].name + ' in ' + (nx - save.C) + ' Car level' + (nx - save.C > 1 ? 's' : '') : 'Fully evolved!';
     var defs = {
       L: { el: 'upL', lv: save.L, ef: 'Launch power ' + Math.round(st.launchSpeed / 10) },
       C: { el: 'upC', lv: save.C, ef: 'Top speed ' + Math.round(st.top / SD.PX_PER_M * 3.6) + ' km/h' },
@@ -240,7 +240,7 @@
   /* ---- sling ---- */
   function startSling() {
     var seed = ((Date.now() ^ (save.runs * 7919)) & 0x7fffffff) || 1;
-    run = SD.newRun(seed, SD.stats(save));
+    run = SD.newRun(seed, SD.stats(save)); run.bestM = save.best; run.bestHit = false;
     run.car.x = ANCHOR_X - 60; run.car.y = ANCHOR_Y + 30;
     sling = { angle: 0.7, power: 0, swinging: false, t: 0, pulling: false };
     state = 'sling'; showScreen('none'); menu.rows = []; refreshSel();
@@ -302,6 +302,8 @@
       sparkT = 0.05;
       RN.spawn(c.x - ca * 70, c.y - sa * 70, -80, (Math.random() - 0.5) * 40, 0.6, 6, '#E8E8E8', 0);
     }
+    var mNow = Math.floor((run.maxX - SD.START_X) / SD.PX_PER_M);
+    if (run.bestM > 20 && !run.bestHit && mNow > run.bestM) { run.bestHit = true; RN.popup('NEW BEST!', RN.C.orange); sfx('evolve'); }
     RN.updateParticles(dt);
     if (run.state === 'done') { state = 'ending'; endT = 0; sfx('done'); }
   }
@@ -312,9 +314,10 @@
       if (e.type === 'land') {
         var c = run.car;
         if (e.wipe) { RN.popup('OOF!', RN.C.red); sfx('oof'); }
-        else if (e.perfect) { RN.popup('PERFECT! +3', RN.C.yellow); sfx('perfect'); }
+        else if (e.perfect) { RN.popup('PERFECT' + (e.streak > 1 ? ' x' + Math.min(4, e.streak) : '') + '! +' + 3 * Math.min(4, e.streak), RN.C.yellow); sfx('perfect'); }
         else if (e.air > 0.6) { RN.popup('Nice landing', '#FFFFFF'); sfx('land'); }
         else sfx('land');
+        if (e.big) { RN.popup('BIG AIR! +5', RN.C.green); sfx('flip'); }
         for (var j = 0; j < 5; j++) RN.spawn(c.x + (j - 2) * 8, c.y + SD.R - 2, (j - 2) * 40, -40 - Math.random() * 40, 0.5, 6, '#D8C9A8', 0);
       } else if (e.type === 'flip') { RN.popup('FLIP! +5', RN.C.sky); sfx('flip'); }
       else if (e.type === 'coin') sfx('coin');
@@ -322,6 +325,16 @@
     ev.length = 0;
   }
 
+  function canBuyAny() { return ['L', 'C', 'I'].some(function (k) { return save[k] < SD.MAX_LEVEL && save.coins >= SD.cost(k, save[k]); }); }
+  function buyHint() {          // name the cheapest affordable upgrade
+    var best = null;
+    [['L', 'Launcher'], ['C', 'Car'], ['I', 'Income']].forEach(function (u) {
+      if (save[u[0]] >= SD.MAX_LEVEL) return;
+      var cost = SD.cost(u[0], save[u[0]]);
+      if (save.coins >= cost && (!best || cost < best.cost)) best = { cost: cost, name: u[1], lv: save[u[0]] + 1 };
+    });
+    return best ? ['You can buy ' + best.name + ' level ' + best.lv + '!'] : [];
+  }
   function finishRun() {
     if (state !== 'ending') return;
     var res = SD.result(run); lastRes = res;
@@ -332,13 +345,13 @@
     $('resMeters').textContent = fmt(res.meters) + ' m';
     $('resBest').textContent = newBest ? 'NEW BEST!' : '';
     $('resLines').textContent = '';
-    ['Distance: ' + fmt(res.distCoins) + ' coins',
-     'Stars ' + res.pickups + '  ·  Flips ' + res.flips + '  ·  Perfect ' + res.perfect,
-     'Bonus: ' + fmt(res.bonus) + ' coins']
+    ['Distance ' + fmt(res.distCoins) + '  ·  Bonus ' + fmt(res.bonus) + ' coins',
+     'Stars ' + res.pickups + '  ·  Flips ' + res.flips + '  ·  Perfect ' + res.perfect + (res.bigAir ? '  ·  Big air ' + res.bigAir : '')]
+      .concat(buyHint())
       .forEach(function (line) { var d = document.createElement('div'); d.textContent = line; $('resLines').appendChild(d); });
     $('resTotal').textContent = '+' + fmt(res.coins) + ' coins';
     state = 'results'; showScreen('results');
-    setMenu([[$('resGarage'), $('resAgain')]], 0, 1, toGarage);
+    setMenu([[$('resGarage'), $('resAgain')]], 0, canBuyAny() ? 0 : 1, toGarage);   // point at GARAGE when there is something to buy
     menu.lockUntil = performance.now() + 700;
   }
 
@@ -461,8 +474,8 @@
       var s = sling;
       if (!s.pulling) {
         var da = 0;
-        if (isHeld('up') || isHeld('right')) da += 1;
-        if (isHeld('down') || isHeld('left')) da -= 1;
+        if (isHeld('up')) da += 1;             // UP / DOWN only: Left and Right steer the nose in flight
+        if (isHeld('down')) da -= 1;
         if (da) { s.angle = SD.clamp(s.angle + da * 0.9 * dt, 0.18, 1.2); }
         if (s.swinging) { s.t += dt; var ph = (s.t * 0.85) % 2; s.power = ph < 1 ? ph : 2 - ph; }
         positionSlingCar();
@@ -489,7 +502,7 @@
 
   function draw(dt) {
     if (state === 'sling') {
-      RN.drawScene(run, tGlobal, 'sling', { angle: sling.angle, power: sling.power, anchorX: ANCHOR_X, anchorY: ANCHOR_Y });
+      RN.drawScene(run, tGlobal, 'sling', { angle: sling.angle, power: sling.power, anchorX: ANCHOR_X, anchorY: ANCHOR_Y, launchSpeed: run.st.launchSpeed });
       var msg = usedTouch ? 'Drag back and let go to launch!' : (sling.swinging ? 'OK again to LAUNCH!' : 'UP / DOWN: aim      OK: set power');
       RN.drawSlingHud({ angle: sling.angle, power: sling.power, msg: msg });
     } else if (state === 'run' || state === 'ending') {

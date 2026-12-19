@@ -18,3 +18,20 @@ NOT yet verified (needs real hardware):
 - Touch feel on a real phone / iPad.
 
 **Next: step 5, Nick play-tests; then a separate Opus review.**
+
+## Finishing pass (Sonnet, 2026-12-19): OPUS-REVIEW fixes
+
+Bugs fixed (review numbers):
+1. **Ramps launch.** A grounded car crossing a ramp lip now leaves along the ramp's own angle, and the ground step uses the ramp's angle on the ramp (the centred slope saw the drop behind the lip). Probe, 30 seeds: 2.3 ramp launches per run at L1 (before: 3 of 168 lips).
+2. **Aim dots show the real flight** (real launch speed, at least 15% power as in `doLaunch`, no fixed +40 px shift).
+3. **Launcher matters.** `launchSpeed = min(4200, 900 + 110 * (L - 1))`, engine fuel cut (0.8 + 0.06c + 0.3k). Probe at Car 1: L1 245 m, L10 443 m, L20 741 m (3x). Air time per run 2.8 s at L1, 5.2 s at L10. Greedy bot: first evolution after 0.9 min, car 5 at 22.6 min (was 46).
+4. Sling angle uses only Up and Down (Left and Right steer the nose in flight, so they no longer mean the opposite in the sling).
+5. A flip that ends in a wipe-out no longer pays.
+6. Popups no longer stack on each other (newest at the bottom of the stack, older ones above).
+7. Wheel spin follows real time, not the draw rate.
+8. Results focus GARAGE when there is something affordable, AGAIN otherwise.
+9. The phone pad room code is kept in localStorage and reused (retries the same code 3 times if the broker still holds it); the phone remembers its last code and retries a few times by itself after a drop.
+
+Fun items done: 2 (orange wedge on ramps, a boost pad on the run-up to about half of them, BIG AIR +5 for more than 1.5 s of air; the coin arc is still fixed), 3 (perfect window 0.3 rad, perfect landing = x1.25 speed, streak x2..x4 on the landing coins; no ground-slope guide line), 4 (distance signs every 100 m, BEST flag at the best distance, NEW BEST popup in the run), 6 (garage says "Next car: name in N Car levels", results name the cheapest affordable upgrade).
+Not done: 1's separate fuel retune beyond the numbers above is done, but 5 (camera zoom, squash, speed lines, coin magnet), 7 (cheaper Car cost growth, visible parts per level), 8 (biomes), 9 (flip checks) were left.
+Verified: `node tests/sim.js`, a 1500-run NaN fuzz (0 bad, 0 stuck), `tests/smoke.js` (no console errors), screenshots at 960x540. Not measured on the Chromecast. Service worker cache is now sonnet-dash-v2.

@@ -57,7 +57,9 @@ button{font:inherit;color:#1b1b1b;background:#fff;border:5px solid #1b1b1b;borde
   }
   var qs = new URLSearchParams(location.search);
   var code = $('code');
-  code.value = (qs.get('c') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+  var LAST = 'sonnetdash.padlast', retry = 0;
+  function lastCode() { try { return localStorage.getItem(LAST) || ''; } catch (e) { return ''; } }
+  code.value = (qs.get('c') || lastCode()).toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
   code.addEventListener('input', function () { code.value = code.value.toUpperCase().replace(/[^A-Z]/g, ''); $('msg').textContent = ''; });
   code.addEventListener('keydown', function (e) { if (e.key === 'Enter') join(); });
   $('joinBtn').addEventListener('click', join);
@@ -74,17 +76,21 @@ button{font:inherit;color:#1b1b1b;background:#fff;border:5px solid #1b1b1b;borde
     var timer = joinTimer = setTimeout(function () { say('Could not find that code. Is the TV on Phone Pad?'); }, 12000);
     peer.on('open', function () {
       conn = peer.connect('sonnetdash-' + c, { reliable: true });
-      conn.on('open', function () { clearTimeout(timer); $('join').classList.remove('on'); $('pad').classList.add('on'); keepAwake(); if (navigator.vibrate) navigator.vibrate(30); });
+      conn.on('open', function () { clearTimeout(timer); retry = 0; try { localStorage.setItem(LAST, c); } catch (e) {} $('join').classList.remove('on'); $('pad').classList.add('on'); keepAwake(); if (navigator.vibrate) navigator.vibrate(30); });
       conn.on('data', onState);
       conn.on('close', lost); conn.on('error', lost);
     });
     peer.on('error', function (e) {
       clearTimeout(timer);
+      if (retry > 0 && retry++ < 4) { say('Reconnecting...'); setTimeout(join, 2500); return; }     // the TV may be reloading
+      retry = 0;
       say(e && e.type === 'peer-unavailable' ? 'No TV found with that code.' : 'Connection problem. Try again.');
     });
   }
   function lost() {
-    $('pad').classList.remove('on'); $('join').classList.add('on'); held = {}; say('Disconnected. Tap JOIN to reconnect.');
+    $('pad').classList.remove('on'); $('join').classList.add('on'); held = {};
+    if (retry === 0) { retry = 1; say('Reconnecting...'); setTimeout(join, 1500); return; }     // try again by itself before asking
+    say('Disconnected. Tap JOIN to reconnect.');
   }
   function send(k, s) { if (conn && conn.open) { try { conn.send({ k: k, s: s ? 1 : 0 }); } catch (e) {} } }
 

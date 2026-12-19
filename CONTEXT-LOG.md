@@ -34,3 +34,8 @@ Caveat: Opus might use more or fewer tokens for the same job, so the Opus figure
 - Sonnet 5.5: about $4.42 (steps 1-3 $2.62 + step 4 $1.80)
 - Same tokens at Opus 5.5: about $8.85
 - Context loss / compaction so far: none in any step.
+
+## Finishing pass step 3 (Sonnet, 2026-12-19): apply OPUS-REVIEW
+
+- Session total at the end of step 3 (steps 1 to 3 together, same session): calls 59, input 120, output 73345, cache read 13923439, cache write 276623 Sonnet $2.818, Opus 5.5 equivalent $5.635 
+- Context at end of step 3: about 330k of 1M. No compaction.

@@ -55,9 +55,9 @@
   SD.stats = function (save) {
     var L = save.L, C = save.C, I = save.I, c = C - 1, k = SD.carIndex(C);
     return {
-      launchSpeed: 520 + 1500 * (1 - Math.exp(-(L - 1) / 32)),
+      launchSpeed: Math.min(4200, 900 + 110 * (L - 1)),   // linear: every Launcher level adds real air time
       thrust: 110 + 7 * c + 45 * k,
-      fuel: 1.6 + 0.12 * c + 0.5 * k,
+      fuel: 0.8 + 0.06 * c + 0.3 * k,        // the engine helps on the ground; the sling decides the run
       top: 560 + 14 * c + 70 * k,
       tilt: 3.0 + 0.04 * c + 0.2 * k,
       assist: 0.45 + 0.015 * c + 0.06 * k,
@@ -106,6 +106,7 @@
         var rise = 55 + r() * 55;
         var rx = x0 + 100 + r() * (dx - 330);
         ramp = [rx, rx + 150, rise];
+        if (r() < 0.5) pad = [rx - 260, rx - 110];     // a boost pad on the run-up to about half the ramps
       } else if (roll < 0.58) {
         var px = x0 + 80 + r() * (dx - 300);
         pad = [px, px + 150];
@@ -166,6 +167,23 @@
     return Math.atan2(this.h(x + 14) - this.h(x - 14), 28);
   };
 
+  Terrain.prototype.rampAt = function (x) {      // the ramp whose surface covers x, or null
+    var L = this.ramps;
+    for (var i = L.length - 1; i >= 0 && i >= L.length - 60; i--) {
+      if (x >= L[i][0] && x <= L[i][1]) return L[i];
+      if (L[i][1] < x - 2000) break;
+    }
+    return null;
+  };
+  Terrain.prototype.rampLip = function (x0, x1) { // a ramp lip crossed while going from x0 to x1
+    var L = this.ramps;
+    for (var i = L.length - 1; i >= 0 && i >= L.length - 60; i--) {
+      if (L[i][1] > x0 && L[i][1] <= x1) return L[i];
+      if (L[i][1] < x0 - 2000) break;
+    }
+    return null;
+  };
+
   function inAny(list, x) {
     for (var i = list.length - 1; i >= 0 && i >= list.length - 60; i--) {
       if (x >= list[i][0] && x <= list[i][1]) return true;
@@ -191,7 +209,8 @@
     };
     return {
       terrain: terrain, car: car, st: st, t: 0, state: 'ready',
-      maxX: SD.START_X, pickups: 0, flips: 0, perfect: 0, events: [], airT: 0, padOn: false
+      maxX: SD.START_X, pickups: 0, flips: 0, perfect: 0, events: [], airT: 0, padOn: false,
+      flightFlips: 0, streak: 0, landBonus: 0, bigAir: 0
     };
   };
 
@@ -216,11 +235,16 @@
     var keep = 0.38 + 0.62 * q;
     var wipe = diff > 1.45;
     if (wipe) keep = 0.3;
-    var perfect = !wipe && diff < 0.22;
+    var perfect = !wipe && diff < 0.3;
     var v = vt * keep;
-    if (perfect) { v += 70; run.perfect++; }
+    var streak = 0, big = false;
+    if (perfect) { v *= 1.25; run.perfect++; streak = ++run.streak; run.landBonus += 3 * Math.min(4, streak) - 3; }
+    else run.streak = 0;
+    if (wipe) { run.flips -= run.flightFlips; }          // a flip that ends in a crash does not pay
+    if (!wipe && run.airT > 1.5) { big = true; run.bigAir++; }
+    run.flightFlips = 0;
     c.v = v; c.ground = true; c.y = T.h(c.x) - SD.R; c.w = 0;
-    run.events.push({ type: 'land', q: q, perfect: perfect, wipe: wipe, air: run.airT });
+    run.events.push({ type: 'land', q: q, perfect: perfect, wipe: wipe, air: run.airT, streak: streak, big: big });
     run.airT = 0;
   }
 
@@ -232,7 +256,8 @@
     T.ensure(c.x + 2500);
 
     if (c.ground) {
-      var s = T.slope(c.x);
+      var rp = T.rampAt(c.x);
+      var s = rp ? -Math.atan(rp[2] / (rp[1] - rp[0])) : T.slope(c.x);   // on a ramp use its own angle (the centred slope sees the drop behind the lip)
       var v = c.v + SD.GS * Math.sin(s) * dt - st.roll * dt;
       var f = T.featureAt(c.x);
       run.padOn = f === 1;
@@ -245,8 +270,14 @@
       var nx = c.x + vx * dt;
       var gy = T.h(nx) - R;
       var fy = c.y + vy * dt + 0.5 * G * dt * dt;
-      if (fy < gy - 1.5 && v > 60) {
-        c.ground = false; c.vx = vx; c.vy = vy; c.w = 0; c.rot = 0; run.airT = 0;
+      var lip = rp && v > 60 ? T.rampLip(c.x, nx) : null;
+      if (lip) {                       // real take-off: leave the lip along the ramp's own angle
+        var ra = -Math.atan(lip[2] / (lip[1] - lip[0]));
+        c.ground = false; c.x = lip[1] - 1; c.y = T.h(lip[1] - 1) - R; c.vx = v * Math.cos(ra); c.vy = v * Math.sin(ra);
+        c.a = ra; c.w = 0; c.rot = 0; run.airT = 0; run.flightFlips = 0;
+        run.events.push({ type: 'air' }); run.events.push({ type: 'ramp' });
+      } else if (fy < gy - 1.5 && v > 60) {
+        c.ground = false; c.vx = vx; c.vy = vy; c.w = 0; c.rot = 0; run.airT = 0; run.flightFlips = 0;
         run.events.push({ type: 'air' });
       } else {
         c.x = nx; c.y = gy; c.v = v;
@@ -267,8 +298,8 @@
       }
       c.a = wrap(c.a + c.w * dt);
       c.rot += c.w * dt;
-      if (c.rot > 2 * PI) { c.rot -= 2 * PI; run.flips++; run.events.push({ type: 'flip' }); }
-      else if (c.rot < -2 * PI) { c.rot += 2 * PI; run.flips++; run.events.push({ type: 'flip' }); }
+      if (c.rot > 2 * PI) { c.rot -= 2 * PI; run.flips++; run.flightFlips++; run.events.push({ type: 'flip' }); }
+      else if (c.rot < -2 * PI) { c.rot += 2 * PI; run.flips++; run.flightFlips++; run.events.push({ type: 'flip' }); }
       if (c.y >= T.h(c.x) - R) land(run);
     }
 
@@ -294,9 +325,9 @@
   SD.result = function (run) {
     var meters = Math.max(0, Math.floor((run.maxX - SD.START_X) / SD.PX_PER_M));
     var distCoins = Math.floor(meters * run.st.income);
-    var bonus = run.pickups * 2 + run.flips * 5 + run.perfect * 3;
+    var bonus = run.pickups * 2 + run.flips * 5 + run.perfect * 3 + run.landBonus + run.bigAir * 5;
     return { meters: meters, distCoins: distCoins, bonus: bonus, coins: distCoins + bonus,
-             pickups: run.pickups, flips: run.flips, perfect: run.perfect, time: run.t };
+             pickups: run.pickups, flips: run.flips, perfect: run.perfect, bigAir: run.bigAir, time: run.t };
   };
 
   /* Zoom the camera out a little at speed. */

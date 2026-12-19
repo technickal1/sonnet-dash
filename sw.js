@@ -1,5 +1,5 @@
 /* Network-first service worker: always tries for the newest game, falls back to the cache offline. */
-const CACHE = 'sonnet-dash-v1';
+const CACHE = 'sonnet-dash-v2';
 const SHELL = ['./', 'index.html', 'pad.html', 'js/core.js', 'js/render.js', 'js/net.js', 'js/app.js', 'js/peerjs.min.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
